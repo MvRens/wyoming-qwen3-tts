@@ -1,2 +1,3 @@
 wyoming
 faster-qwen3-tts
+transformers==5.16.0

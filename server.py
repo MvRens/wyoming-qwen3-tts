@@ -6,6 +6,7 @@ import asyncio
 import glob
 import logging
 import os
+from collections.abc import Callable
 
 import numpy as np
 import torch
@@ -80,16 +81,18 @@ class Qwen3TTSEventHandler(AsyncEventHandler):
     def __init__(
         self,
         wyoming_info: Info,
-        custom_voice_model: FasterQwen3TTS,
-        base_model: FasterQwen3TTS | None,
+        custom_voice_model_factory: Callable[[], FasterQwen3TTS],
+        base_model_factory: Callable[[], FasterQwen3TTS | None],
         clone_voices: dict[str, dict],
         *args,
         **kwargs,
     ):
         super().__init__(*args, **kwargs)
         self.wyoming_info_event = wyoming_info.event()
-        self.custom_voice_model = custom_voice_model
-        self.base_model = base_model
+        self.custom_voice_model = None
+        self.custom_voice_model_factory = custom_voice_model_factory
+        self.base_model = None
+        self.base_model_factory = base_model_factory
         self.clone_voices = clone_voices
 
     async def handle_event(self, event: Event) -> bool:
@@ -131,6 +134,9 @@ class Qwen3TTSEventHandler(AsyncEventHandler):
 
         if is_clone:
             if self.base_model is None:
+                self.base_model = self.base_model_factory()
+
+            if self.base_model is None:
                 _LOGGER.error("Voice cloning requires the base model")
                 await self.write_event(AudioStop().event())
                 await self.write_event(SynthesizeStopped().event())
@@ -156,6 +162,9 @@ class Qwen3TTSEventHandler(AsyncEventHandler):
                         ).event()
                     )
         else:
+            if self.custom_voice_model is None:
+                self.custom_voice_model = self.custom_voice_model_factory()
+
             speaker = voice_name or "Ryan"
             if speaker not in SPEAKERS:
                 _LOGGER.warning("Unknown speaker '%s', falling back to Ryan", speaker)
@@ -266,7 +275,7 @@ async def main() -> None:
     _LOGGER.info("Loading CustomVoice model: %s", args.model)
     # Use FasterQwen3TTS which has true streaming support
     # Note: CUDA graphs only work with CUDA, otherwise uses standard inference
-    custom_voice_model = FasterQwen3TTS.from_pretrained(
+    custom_voice_model = lambda : FasterQwen3TTS.from_pretrained(
         args.model,
         device=device,
         dtype=dtype,
@@ -275,10 +284,10 @@ async def main() -> None:
     _LOGGER.info("CustomVoice model loaded on %s", device)
 
     clone_voices = load_clone_voices()
-    base_model = None
+    base_model = lambda : None
     if clone_voices:
         _LOGGER.info("Loading Base model for voice cloning: %s", args.base_model)
-        base_model = FasterQwen3TTS.from_pretrained(
+        base_model = lambda : FasterQwen3TTS.from_pretrained(
             args.base_model,
             device=device,
             dtype=dtype,

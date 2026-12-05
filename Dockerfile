@@ -6,7 +6,7 @@ WORKDIR /app
 
 # Install sox for audio processing
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    sox \
+    sox build-essential \
     && rm -rf /var/lib/apt/lists/*
 
 # Install PyTorch with CUDA support
